@@ -1,0 +1,24 @@
+#pragma once
+
+#include "WireFrame/Core/Base.h"
+#include "WireFrame/RHI/RHITypes.h"
+
+namespace WireFrame {
+
+class IBuffer;
+class IPipelineState;
+
+// Records draw commands for the current frame. Obtained each frame via
+// IRenderDevice::GetCommandList() - one command list per frame, backend-managed lifetime.
+class ICommandList {
+public:
+    virtual ~ICommandList() = default;
+
+    virtual void SetViewport(const RHIViewport& viewport) = 0;
+    virtual void SetScissorRect(const RHIRect& rect) = 0;
+    virtual void SetPipeline(const Ref<IPipelineState>& pipeline) = 0;
+    virtual void SetVertexBuffer(const Ref<IBuffer>& buffer) = 0;
+    virtual void Draw(uint32_t vertexCount, uint32_t startVertex = 0) = 0;
+};
+
+} // namespace WireFrame

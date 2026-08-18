@@ -1,0 +1,33 @@
+\
+# Build outputs
+/build/
+/build-*/
+out/
+bin/
+obj/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+_deps/
+*.dir/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.sdf
+*.opensdf
+
+# Compiled shaders
+*.spv
+*.cso
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Claude Code harness-local state (not project content)
+.claude/
