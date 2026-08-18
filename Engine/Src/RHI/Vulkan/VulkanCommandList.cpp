@@ -25,6 +25,7 @@ void VulkanCommandList::SetScissorRect(const RHIRect& rect) {
 void VulkanCommandList::SetPipeline(const Ref<IPipelineState>& pipeline) {
     auto* vkPipeline = static_cast<VulkanPipelineState*>(pipeline.get());
     vkCmdBindPipeline(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vkPipeline->pipeline);
+    currentPipelineLayout = vkPipeline->layout;
 }
 
 void VulkanCommandList::SetVertexBuffer(const Ref<IBuffer>& buffer) {
@@ -32,6 +33,13 @@ void VulkanCommandList::SetVertexBuffer(const Ref<IBuffer>& buffer) {
     VkBuffer buffers[] = { vkBuffer->buffer };
     VkDeviceSize offsets[] = { 0 };
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, buffers, offsets);
+}
+
+void VulkanCommandList::SetUniformBuffer(const Ref<IBuffer>& buffer) {
+    if (!buffer || currentPipelineLayout == VK_NULL_HANDLE) return;
+    auto* vkBuffer = static_cast<VulkanBuffer*>(buffer.get());
+    vkCmdBindDescriptorSets(cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, currentPipelineLayout,
+        0, 1, &vkBuffer->uboDescriptorSet, 0, nullptr);
 }
 
 void VulkanCommandList::Draw(uint32_t vertexCount, uint32_t startVertex) {

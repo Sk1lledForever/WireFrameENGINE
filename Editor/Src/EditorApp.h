@@ -14,6 +14,7 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ConsolePanel.h"
 #include "Panels/ViewportPanel.h"
+#include "EditorCamera.h"
 
 namespace WireFrame { class Entity; }
 
@@ -39,6 +40,9 @@ private:
 
     WireFrame::Ref<WireFrame::IPipelineState> m_TrianglePipeline;
     WireFrame::Ref<WireFrame::IBuffer> m_TriangleVertexBuffer;
+    WireFrame::Ref<WireFrame::IBuffer> m_MVPUniformBuffer;
+
+    EditorCamera m_Camera;
 
     SceneHierarchyPanel m_SceneHierarchyPanel;
     InspectorPanel m_InspectorPanel;

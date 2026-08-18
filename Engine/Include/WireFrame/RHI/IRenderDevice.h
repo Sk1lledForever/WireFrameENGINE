@@ -36,6 +36,13 @@ public:
     virtual Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) = 0;
     virtual Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) = 0;
 
+    // Small, host-visible/persistently-mapped buffer for per-draw shader data (currently: one
+    // MVP matrix, bound via ICommandList::SetUniformBuffer at binding/register 0). Every pipeline
+    // created by CreatePipeline is built expecting exactly this one binding - there is no generic
+    // shader-resource-binding system yet.
+    virtual Ref<IBuffer> CreateUniformBuffer(uint64_t size) = 0;
+    virtual void UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) = 0;
+
     // Offscreen scene render target, displayed inside the Editor's Viewport panel.
     virtual Ref<ITexture> CreateRenderTarget(uint32_t width, uint32_t height) = 0;
     virtual void ResizeRenderTarget(const Ref<ITexture>& target, uint32_t width, uint32_t height) = 0;

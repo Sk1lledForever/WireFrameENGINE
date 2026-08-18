@@ -115,6 +115,49 @@ Ref<IBuffer> D3D12RenderDevice::CreateVertexBuffer(const void* data, uint64_t si
 }
 
 // ---------------------------------------------------------------------------
+// Uniform buffer
+// ---------------------------------------------------------------------------
+Ref<IBuffer> D3D12RenderDevice::CreateUniformBuffer(uint64_t size) {
+    // D3D12 constant buffers must be 256-byte aligned in size.
+    const uint64_t alignedSize = (size + 255) & ~static_cast<uint64_t>(255);
+
+    D3D12_HEAP_PROPERTIES heapProps{};
+    heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC resourceDesc{};
+    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    resourceDesc.Width = alignedSize;
+    resourceDesc.Height = 1;
+    resourceDesc.DepthOrArraySize = 1;
+    resourceDesc.MipLevels = 1;
+    resourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+    resourceDesc.SampleDesc.Count = 1;
+    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    resourceDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+    auto buffer = MakeRef<D3D12Buffer>();
+    WF_D3D12_CHECK(m_Device->CreateCommittedResource(
+        &heapProps, D3D12_HEAP_FLAG_NONE, &resourceDesc,
+        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer->resource)));
+
+    // Kept persistently mapped for the buffer's lifetime - upload-heap CBVs are meant to be
+    // written every frame via plain memcpy, no map/unmap churn needed.
+    D3D12_RANGE readRange{ 0, 0 };
+    WF_D3D12_CHECK(buffer->resource->Map(0, &readRange, &buffer->mappedPtr));
+
+    buffer->size = size;
+    buffer->stride = 0;
+    return buffer;
+}
+
+void D3D12RenderDevice::UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) {
+    if (!buffer || !data) return;
+    auto* d3dBuffer = static_cast<D3D12Buffer*>(buffer.get());
+    if (!d3dBuffer->mappedPtr) return;
+    memcpy(d3dBuffer->mappedPtr, data, static_cast<size_t>(size));
+}
+
+// ---------------------------------------------------------------------------
 // Pipeline
 // ---------------------------------------------------------------------------
 Ref<IPipelineState> D3D12RenderDevice::CreatePipeline(const PipelineDesc& desc) {
@@ -135,10 +178,18 @@ Ref<IPipelineState> D3D12RenderDevice::CreatePipeline(const PipelineDesc& desc) 
 
     auto pipeline = MakeRef<D3D12PipelineState>();
 
-    // Minimal root signature: no root parameters needed for a plain vertex-color triangle.
+    // Root signature: one root CBV (register b0) for the per-draw MVP uniform buffer - see
+    // IRenderDevice::CreateUniformBuffer/ICommandList::SetUniformBuffer. A root CBV needs no
+    // descriptor heap/table indirection, just the buffer's GPU virtual address at draw time.
+    D3D12_ROOT_PARAMETER rootParam{};
+    rootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    rootParam.Descriptor.ShaderRegister = 0;
+    rootParam.Descriptor.RegisterSpace = 0;
+    rootParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
     D3D12_ROOT_SIGNATURE_DESC rootSigDesc{};
-    rootSigDesc.NumParameters = 0;
-    rootSigDesc.pParameters = nullptr;
+    rootSigDesc.NumParameters = 1;
+    rootSigDesc.pParameters = &rootParam;
     rootSigDesc.NumStaticSamplers = 0;
     rootSigDesc.pStaticSamplers = nullptr;
     rootSigDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;

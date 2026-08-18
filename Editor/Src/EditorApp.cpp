@@ -5,6 +5,7 @@
 #include <imgui.h>
 #include <Windows.h>
 #include <filesystem>
+#include <glm/glm.hpp>
 
 using namespace WireFrame;
 
@@ -67,10 +68,11 @@ void EditorApp::SetupTriangleResources() {
         -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, 1.0f,
     };
     m_TriangleVertexBuffer = device.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(float) * 6);
+    m_MVPUniformBuffer = device.CreateUniformBuffer(sizeof(glm::mat4));
 }
 
 void EditorApp::OnUpdate(float deltaTime) {
-    (void)deltaTime;
+    m_Camera.OnUpdate(deltaTime, m_ViewportPanel.IsFocused());
 }
 
 void EditorApp::OnRender() {
@@ -83,6 +85,12 @@ void EditorApp::OnRender() {
         m_ViewportHeight = panelHeight;
         device.ResizeRenderTarget(m_ViewportTarget, m_ViewportWidth, m_ViewportHeight);
     }
+    m_Camera.SetViewportSize(static_cast<float>(m_ViewportWidth), static_cast<float>(m_ViewportHeight));
+
+    // Vulkan's clip space has +Y pointing down relative to the D3D/GL convention GLM assumes.
+    bool flipY = (device.GetAPI() == GraphicsAPI::Vulkan);
+    glm::mat4 mvp = m_Camera.GetViewProjection(flipY); // model matrix is identity for now
+    device.UpdateUniformBuffer(m_MVPUniformBuffer, &mvp, sizeof(mvp));
 
     RHIClearColor clearColor{ 0.12f, 0.12f, 0.15f, 1.0f };
     device.BeginRenderPass(m_ViewportTarget, clearColor);
@@ -90,6 +98,7 @@ void EditorApp::OnRender() {
     ICommandList* cmdList = device.GetCommandList();
     cmdList->SetPipeline(m_TrianglePipeline);
     cmdList->SetVertexBuffer(m_TriangleVertexBuffer);
+    cmdList->SetUniformBuffer(m_MVPUniformBuffer);
     cmdList->Draw(3);
 
     device.EndRenderPass(m_ViewportTarget);
@@ -135,5 +144,6 @@ void EditorApp::OnImGuiRender() {
     ImGui::Text("Graphics API: %s", GetRenderDevice().GetAPI() == GraphicsAPI::D3D12 ? "Direct3D 12" : "Vulkan");
     ImGui::Text("FPS: %.1f (%.3f ms)", ImGui::GetIO().Framerate, 1000.0f / ImGui::GetIO().Framerate);
     ImGui::Text("Viewport: %ux%u", m_ViewportWidth, m_ViewportHeight);
+    ImGui::TextDisabled("Right-drag viewport to orbit, scroll to zoom");
     ImGui::End();
 }

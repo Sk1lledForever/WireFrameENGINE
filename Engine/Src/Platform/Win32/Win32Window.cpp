@@ -123,6 +123,10 @@ LRESULT Win32Window::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             Input::SetMousePosition(static_cast<float>(GET_X_LPARAM(lParam)), static_cast<float>(GET_Y_LPARAM(lParam)));
             return 0;
         }
+        case WM_MOUSEWHEEL: {
+            Input::AddScrollDelta(static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA);
+            return 0;
+        }
         default:
             break;
     }

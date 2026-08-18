@@ -42,6 +42,14 @@ void D3D12CommandList::SetVertexBuffer(const Ref<IBuffer>& buffer) {
     cmdList->IASetVertexBuffers(0, 1, &d3dBuffer->vbView);
 }
 
+void D3D12CommandList::SetUniformBuffer(const Ref<IBuffer>& buffer) {
+    if (!cmdList || !buffer) return;
+
+    auto* d3dBuffer = static_cast<D3D12Buffer*>(buffer.get());
+    // Root CBV: no descriptor heap indirection needed, just the resource's GPU virtual address.
+    cmdList->SetGraphicsRootConstantBufferView(0, d3dBuffer->resource->GetGPUVirtualAddress());
+}
+
 void D3D12CommandList::Draw(uint32_t vertexCount, uint32_t startVertex) {
     if (!cmdList) return;
     cmdList->DrawInstanced(vertexCount, 1, startVertex, 0);

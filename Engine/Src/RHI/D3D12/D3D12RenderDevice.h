@@ -20,6 +20,9 @@ public:
     uint64_t size = 0;
     uint32_t stride = 0;
 
+    // Uniform buffers only: persistently mapped upload-heap pointer, written by UpdateUniformBuffer.
+    void* mappedPtr = nullptr;
+
     uint64_t GetSize() const override { return size; }
     uint32_t GetStride() const override { return stride; }
 };
@@ -66,6 +69,7 @@ public:
     void SetScissorRect(const RHIRect& rect) override;
     void SetPipeline(const Ref<IPipelineState>& pipeline) override;
     void SetVertexBuffer(const Ref<IBuffer>& buffer) override;
+    void SetUniformBuffer(const Ref<IBuffer>& buffer) override;
     void Draw(uint32_t vertexCount, uint32_t startVertex) override;
 };
 
@@ -82,6 +86,9 @@ public:
     Ref<IShader> CreateShaderFromFile(const ShaderDesc& desc) override;
     Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) override;
     Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) override;
+
+    Ref<IBuffer> CreateUniformBuffer(uint64_t size) override;
+    void UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) override;
 
     Ref<ITexture> CreateRenderTarget(uint32_t width, uint32_t height) override;
     void ResizeRenderTarget(const Ref<ITexture>& target, uint32_t width, uint32_t height) override;

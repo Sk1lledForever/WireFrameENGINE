@@ -20,6 +20,11 @@ public:
     uint64_t size = 0;
     uint32_t stride = 0;
 
+    // Uniform buffers only: persistently mapped pointer + the descriptor set that binds this
+    // buffer at binding 0 (allocated against VulkanRenderDevice::m_UboSetLayout).
+    void* mapped = nullptr;
+    VkDescriptorSet uboDescriptorSet = VK_NULL_HANDLE;
+
     uint64_t GetSize() const override { return size; }
     uint32_t GetStride() const override { return stride; }
 };
@@ -62,11 +67,13 @@ public:
 class VulkanCommandList : public ICommandList {
 public:
     VkCommandBuffer cmdBuffer = VK_NULL_HANDLE; // non-owning, set per-frame by the device
+    VkPipelineLayout currentPipelineLayout = VK_NULL_HANDLE; // set by SetPipeline, needed by SetUniformBuffer
 
     void SetViewport(const RHIViewport& viewport) override;
     void SetScissorRect(const RHIRect& rect) override;
     void SetPipeline(const Ref<IPipelineState>& pipeline) override;
     void SetVertexBuffer(const Ref<IBuffer>& buffer) override;
+    void SetUniformBuffer(const Ref<IBuffer>& buffer) override;
     void Draw(uint32_t vertexCount, uint32_t startVertex) override;
 };
 
@@ -83,6 +90,9 @@ public:
     Ref<IShader> CreateShaderFromFile(const ShaderDesc& desc) override;
     Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) override;
     Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) override;
+
+    Ref<IBuffer> CreateUniformBuffer(uint64_t size) override;
+    void UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) override;
 
     Ref<ITexture> CreateRenderTarget(uint32_t width, uint32_t height) override;
     void ResizeRenderTarget(const Ref<ITexture>& target, uint32_t width, uint32_t height) override;
@@ -133,6 +143,12 @@ private:
     std::array<VkFence, kFramesInFlight> m_InFlightFences{};
 
     VkDescriptorPool m_ImGuiDescriptorPool = VK_NULL_HANDLE;
+
+    // Every pipeline created by CreatePipeline uses this one descriptor set layout (a single
+    // uniform buffer at binding 0), and every uniform buffer gets one descriptor set allocated
+    // from m_UboDescriptorPool against it - see CreateUniformBuffer/CreatePipeline.
+    VkDescriptorSetLayout m_UboSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool m_UboDescriptorPool = VK_NULL_HANDLE;
 
     uint32_t m_CurrentFrame = 0;
     uint32_t m_CurrentImageIndex = 0;

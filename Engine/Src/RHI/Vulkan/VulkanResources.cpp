@@ -146,6 +146,46 @@ Ref<IBuffer> VulkanRenderDevice::CreateVertexBuffer(const void* data, uint64_t s
     return buffer;
 }
 
+Ref<IBuffer> VulkanRenderDevice::CreateUniformBuffer(uint64_t size) {
+    auto buffer = MakeRef<VulkanBuffer>();
+    buffer->size = size;
+
+    // Host-visible/coherent and kept persistently mapped - written every frame via plain memcpy.
+    CreateBufferInternal(size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        buffer->buffer, buffer->memory);
+    WF_VK_CHECK(vkMapMemory(m_Device, buffer->memory, 0, size, 0, &buffer->mapped));
+
+    VkDescriptorSetAllocateInfo allocInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    allocInfo.descriptorPool = m_UboDescriptorPool;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts = &m_UboSetLayout;
+    WF_VK_CHECK(vkAllocateDescriptorSets(m_Device, &allocInfo, &buffer->uboDescriptorSet));
+
+    VkDescriptorBufferInfo bufferInfo{};
+    bufferInfo.buffer = buffer->buffer;
+    bufferInfo.offset = 0;
+    bufferInfo.range = size;
+
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = buffer->uboDescriptorSet;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    write.pBufferInfo = &bufferInfo;
+    vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
+
+    WF_CORE_INFO("Created Vulkan uniform buffer ({0} bytes)", size);
+    return buffer;
+}
+
+void VulkanRenderDevice::UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) {
+    if (!buffer || !data) return;
+    auto* vkBuffer = static_cast<VulkanBuffer*>(buffer.get());
+    if (!vkBuffer->mapped) return;
+    std::memcpy(vkBuffer->mapped, data, static_cast<size_t>(size));
+}
+
 Ref<IPipelineState> VulkanRenderDevice::CreatePipeline(const PipelineDesc& desc) {
     VkShaderModule vertModule = LoadShaderModuleFromFile(m_Device, desc.vertexShaderPath);
     VkShaderModule fragModule = LoadShaderModuleFromFile(m_Device, desc.pixelShaderPath);
@@ -229,8 +269,10 @@ Ref<IPipelineState> VulkanRenderDevice::CreatePipeline(const PipelineDesc& desc)
 
     auto pipelineState = MakeRef<VulkanPipelineState>();
 
-    // No descriptor sets / push constants needed for a plain vertex-color triangle.
+    // One descriptor set (the shared m_UboSetLayout: a single MVP uniform buffer at binding 0).
     VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &m_UboSetLayout;
     WF_VK_CHECK(vkCreatePipelineLayout(m_Device, &layoutInfo, nullptr, &pipelineState->layout));
 
     // The render pass only needs to be *compatible* with what BeginRenderPass will actually use

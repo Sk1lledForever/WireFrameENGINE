@@ -297,6 +297,28 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
     imguiPoolInfo.pPoolSizes = poolSizes;
     WF_VK_CHECK(vkCreateDescriptorPool(m_Device, &imguiPoolInfo, nullptr, &m_ImGuiDescriptorPool));
 
+    // --- Uniform buffer descriptor set layout + pool (one UBO at binding 0) -----
+    // Every pipeline CreatePipeline() builds uses this same layout, and every uniform buffer
+    // created via CreateUniformBuffer gets one descriptor set allocated against it.
+    VkDescriptorSetLayoutBinding uboBinding{};
+    uboBinding.binding = 0;
+    uboBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    uboBinding.descriptorCount = 1;
+    uboBinding.stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS;
+
+    VkDescriptorSetLayoutCreateInfo uboLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    uboLayoutInfo.bindingCount = 1;
+    uboLayoutInfo.pBindings = &uboBinding;
+    WF_VK_CHECK(vkCreateDescriptorSetLayout(m_Device, &uboLayoutInfo, nullptr, &m_UboSetLayout));
+
+    VkDescriptorPoolSize uboPoolSize{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 256 };
+    VkDescriptorPoolCreateInfo uboPoolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    uboPoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    uboPoolInfo.maxSets = 256;
+    uboPoolInfo.poolSizeCount = 1;
+    uboPoolInfo.pPoolSizes = &uboPoolSize;
+    WF_VK_CHECK(vkCreateDescriptorPool(m_Device, &uboPoolInfo, nullptr, &m_UboDescriptorPool));
+
     WF_CORE_INFO("VulkanRenderDevice initialized ({0}x{1})", width, height);
 }
 
@@ -308,6 +330,15 @@ void VulkanRenderDevice::Shutdown() {
     if (m_ImGuiDescriptorPool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(m_Device, m_ImGuiDescriptorPool, nullptr);
         m_ImGuiDescriptorPool = VK_NULL_HANDLE;
+    }
+
+    if (m_UboDescriptorPool != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(m_Device, m_UboDescriptorPool, nullptr);
+        m_UboDescriptorPool = VK_NULL_HANDLE;
+    }
+    if (m_UboSetLayout != VK_NULL_HANDLE) {
+        vkDestroyDescriptorSetLayout(m_Device, m_UboSetLayout, nullptr);
+        m_UboSetLayout = VK_NULL_HANDLE;
     }
 
     for (uint32_t i = 0; i < kFramesInFlight; ++i) {

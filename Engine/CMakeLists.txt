@@ -34,6 +34,8 @@ target_compile_definitions(WireFrameEngine
         WF_ENGINE_EXPORTS
     PUBLIC
         $<$<CONFIG:Debug>:WF_DEBUG>
+        # D3D12/Vulkan both expect NDC depth in [0,1]; GLM defaults to OpenGL's [-1,1] otherwise.
+        GLM_FORCE_DEPTH_ZERO_TO_ONE
 )
 
 if(WIREFRAME_ENABLE_D3D12)

@@ -3,6 +3,7 @@ file(GLOB EDITOR_PANEL_SOURCES Src/Panels/*.cpp)
 add_executable(WireFrameEditor
     Src/main.cpp
     Src/EditorApp.cpp
+    Src/EditorCamera.cpp
     ${EDITOR_PANEL_SOURCES}
 )
 

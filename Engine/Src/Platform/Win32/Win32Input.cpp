@@ -9,6 +9,7 @@ namespace {
     std::array<bool, 8> s_MouseButtons{};
     float s_MouseX = 0.0f;
     float s_MouseY = 0.0f;
+    float s_ScrollDelta = 0.0f;
 }
 
 bool Input::IsKeyPressed(KeyCode key) {
@@ -37,6 +38,16 @@ void Input::SetMouseButtonState(MouseCode button, bool down) {
 void Input::SetMousePosition(float x, float y) {
     s_MouseX = x;
     s_MouseY = y;
+}
+
+void Input::AddScrollDelta(float delta) {
+    s_ScrollDelta += delta;
+}
+
+float Input::ConsumeScrollDelta() {
+    float delta = s_ScrollDelta;
+    s_ScrollDelta = 0.0f;
+    return delta;
 }
 
 } // namespace WireFrame
