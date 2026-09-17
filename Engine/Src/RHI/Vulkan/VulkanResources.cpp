@@ -22,6 +22,9 @@ namespace {
 // independent of the swapchain's own format, which is negotiated separately in CreateSwapChain
 // against whatever the surface actually supports.
 constexpr VkFormat kOffscreenColorFormat = VK_FORMAT_B8G8R8A8_UNORM;
+// Every offscreen render target owns a paired depth buffer at this format - see
+// IRenderDevice::CreateRenderTarget and D3D12's equivalent CreateDepthBufferForTexture.
+constexpr VkFormat kOffscreenDepthFormat = VK_FORMAT_D32_SFLOAT;
 
 VkFormat ToVkFormat(RHIFormat format) {
     switch (format) {
@@ -59,13 +62,15 @@ VkShaderModule LoadShaderModuleFromFile(VkDevice device, const std::string& path
 }
 
 // Describes "color attachment, format X, loadOp=CLEAR, initialLayout=UNDEFINED,
-// finalLayout=SHADER_READ_ONLY_OPTIMAL" - used both to build offscreen-target-compatible
-// pipelines (CreatePipeline) and each VulkanTexture's own render pass (CreateRenderTargetGpuObjects).
-// Per the Vulkan spec, render passes only need to be *compatible* (same attachment formats/sample
-// counts) to be used interchangeably for pipeline binding, so each caller can own its own handle.
-VkRenderPass CreateOffscreenRenderPass(VkDevice device, VkFormat format) {
+// finalLayout=SHADER_READ_ONLY_OPTIMAL" plus a paired depth attachment (format Y, loadOp=CLEAR,
+// finalLayout=DEPTH_STENCIL_ATTACHMENT_OPTIMAL, never stored/read) - used both to build
+// offscreen-target-compatible pipelines (CreatePipeline) and each VulkanTexture's own render pass
+// (CreateRenderTarget). Per the Vulkan spec, render passes only need to be *compatible* (same
+// attachment formats/sample counts) to be used interchangeably for pipeline binding, so each
+// caller can own its own handle.
+VkRenderPass CreateOffscreenRenderPass(VkDevice device, VkFormat colorFormat, VkFormat depthFormat) {
     VkAttachmentDescription colorAttachment{};
-    colorAttachment.format = format;
+    colorAttachment.format = colorFormat;
     colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
     colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -74,24 +79,42 @@ VkRenderPass CreateOffscreenRenderPass(VkDevice device, VkFormat format) {
     colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     colorAttachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
+    VkAttachmentDescription depthAttachment{};
+    depthAttachment.format = depthFormat;
+    depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+    depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentDescription attachments[] = { colorAttachment, depthAttachment };
+
     VkAttachmentReference colorRef{};
     colorRef.attachment = 0;
     colorRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference depthRef{};
+    depthRef.attachment = 1;
+    depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
     VkSubpassDescription subpass{};
     subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     subpass.colorAttachmentCount = 1;
     subpass.pColorAttachments = &colorRef;
+    subpass.pDepthStencilAttachment = &depthRef;
 
     VkSubpassDependency dependencies[2]{};
     // external -> subpass 0: wait for any previous shader read (ImGui sampling this target) to
-    // finish before we start writing to it as a color attachment.
+    // finish before we start writing to it as a color attachment, and make sure depth writes wait
+    // their turn too.
     dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[0].dstSubpass = 0;
     dependencies[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     dependencies[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
     // subpass 0 -> external: the automatic UNDEFINED/COLOR_ATTACHMENT_OPTIMAL -> finalLayout
     // transition must finish before any later shader read (ImGui::Image sampling it).
@@ -104,8 +127,8 @@ VkRenderPass CreateOffscreenRenderPass(VkDevice device, VkFormat format) {
     dependencies[1].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
 
     VkRenderPassCreateInfo renderPassInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-    renderPassInfo.attachmentCount = 1;
-    renderPassInfo.pAttachments = &colorAttachment;
+    renderPassInfo.attachmentCount = static_cast<uint32_t>(std::size(attachments));
+    renderPassInfo.pAttachments = attachments;
     renderPassInfo.subpassCount = 1;
     renderPassInfo.pSubpasses = &subpass;
     renderPassInfo.dependencyCount = 2;
@@ -143,6 +166,26 @@ Ref<IBuffer> VulkanRenderDevice::CreateVertexBuffer(const void* data, uint64_t s
     vkUnmapMemory(m_Device, buffer->memory);
 
     WF_CORE_INFO("Created Vulkan vertex buffer ({0} bytes, stride {1})", size, stride);
+    return buffer;
+}
+
+Ref<IBuffer> VulkanRenderDevice::CreateIndexBuffer(const void* data, uint64_t size, uint32_t indexCount) {
+    auto buffer = MakeRef<VulkanBuffer>();
+    buffer->size = size;
+    buffer->stride = sizeof(uint32_t);
+    buffer->indexCount = indexCount;
+
+    // Host-visible/coherent, no staging buffer - fine for static geometry at this milestone.
+    CreateBufferInternal(size, VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        buffer->buffer, buffer->memory);
+
+    void* mapped = nullptr;
+    WF_VK_CHECK(vkMapMemory(m_Device, buffer->memory, 0, size, 0, &mapped));
+    std::memcpy(mapped, data, static_cast<size_t>(size));
+    vkUnmapMemory(m_Device, buffer->memory);
+
+    WF_CORE_INFO("Created Vulkan index buffer ({0} indices, {1} bytes)", indexCount, size);
     return buffer;
 }
 
@@ -248,9 +291,14 @@ Ref<IPipelineState> VulkanRenderDevice::CreatePipeline(const PipelineDesc& desc)
     multisampling.sampleShadingEnable = VK_FALSE;
     multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
+    // RHIFormat::Unknown (default) means this pipeline draws with depth testing disabled - the
+    // render pass itself always has a depth attachment (see CreateOffscreenRenderPass), it's just
+    // untested/unwritten in that case.
+    const bool depthEnabled = desc.depthFormat != RHIFormat::Unknown;
     VkPipelineDepthStencilStateCreateInfo depthStencil{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    depthStencil.depthTestEnable = VK_FALSE;
-    depthStencil.depthWriteEnable = VK_FALSE;
+    depthStencil.depthTestEnable = depthEnabled ? VK_TRUE : VK_FALSE;
+    depthStencil.depthWriteEnable = depthEnabled ? VK_TRUE : VK_FALSE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
 
     VkPipelineColorBlendAttachmentState colorBlendAttachment{};
     colorBlendAttachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
@@ -277,7 +325,7 @@ Ref<IPipelineState> VulkanRenderDevice::CreatePipeline(const PipelineDesc& desc)
 
     // The render pass only needs to be *compatible* with what BeginRenderPass will actually use
     // (see CreateOffscreenRenderPass) - it doesn't need to stay alive past pipeline creation.
-    VkRenderPass tempRenderPass = CreateOffscreenRenderPass(m_Device, kOffscreenColorFormat);
+    VkRenderPass tempRenderPass = CreateOffscreenRenderPass(m_Device, kOffscreenColorFormat, kOffscreenDepthFormat);
 
     VkGraphicsPipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     pipelineInfo.stageCount = static_cast<uint32_t>(std::size(stages));
@@ -302,6 +350,48 @@ Ref<IPipelineState> VulkanRenderDevice::CreatePipeline(const PipelineDesc& desc)
 
     WF_CORE_INFO("Created Vulkan graphics pipeline ({0} vertex attributes)", attributes.size());
     return pipelineState;
+}
+
+void VulkanRenderDevice::CreateDepthResourcesForTexture(VulkanTexture& texture, uint32_t width, uint32_t height) {
+    VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.extent = { width, height, 1 };
+    imageInfo.mipLevels = 1;
+    imageInfo.arrayLayers = 1;
+    imageInfo.format = kOffscreenDepthFormat;
+    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    WF_VK_CHECK(vkCreateImage(m_Device, &imageInfo, nullptr, &texture.depthImage));
+
+    VkMemoryRequirements memRequirements;
+    vkGetImageMemoryRequirements(m_Device, texture.depthImage, &memRequirements);
+
+    VkMemoryAllocateInfo allocInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocInfo.allocationSize = memRequirements.size;
+    allocInfo.memoryTypeIndex = FindMemoryType(memRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    WF_VK_CHECK(vkAllocateMemory(m_Device, &allocInfo, nullptr, &texture.depthMemory));
+    WF_VK_CHECK(vkBindImageMemory(m_Device, texture.depthImage, texture.depthMemory, 0));
+
+    VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    viewInfo.image = texture.depthImage;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = kOffscreenDepthFormat;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.layerCount = 1;
+    WF_VK_CHECK(vkCreateImageView(m_Device, &viewInfo, nullptr, &texture.depthView));
+}
+
+void VulkanRenderDevice::DestroyDepthResourcesForTexture(VulkanTexture& texture) {
+    if (texture.depthView != VK_NULL_HANDLE) vkDestroyImageView(m_Device, texture.depthView, nullptr);
+    if (texture.depthImage != VK_NULL_HANDLE) vkDestroyImage(m_Device, texture.depthImage, nullptr);
+    if (texture.depthMemory != VK_NULL_HANDLE) vkFreeMemory(m_Device, texture.depthMemory, nullptr);
+    texture.depthView = VK_NULL_HANDLE;
+    texture.depthImage = VK_NULL_HANDLE;
+    texture.depthMemory = VK_NULL_HANDLE;
 }
 
 Ref<ITexture> VulkanRenderDevice::CreateRenderTarget(uint32_t width, uint32_t height) {
@@ -341,13 +431,17 @@ Ref<ITexture> VulkanRenderDevice::CreateRenderTarget(uint32_t width, uint32_t he
     viewInfo.subresourceRange.layerCount = 1;
     WF_VK_CHECK(vkCreateImageView(m_Device, &viewInfo, nullptr, &texture->view));
 
-    // --- Render pass + framebuffer ---
-    texture->renderPass = CreateOffscreenRenderPass(m_Device, kOffscreenColorFormat);
+    // --- Paired depth buffer ---
+    CreateDepthResourcesForTexture(*texture, width, height);
 
+    // --- Render pass + framebuffer ---
+    texture->renderPass = CreateOffscreenRenderPass(m_Device, kOffscreenColorFormat, kOffscreenDepthFormat);
+
+    VkImageView fbAttachments[] = { texture->view, texture->depthView };
     VkFramebufferCreateInfo fbInfo{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     fbInfo.renderPass = texture->renderPass;
-    fbInfo.attachmentCount = 1;
-    fbInfo.pAttachments = &texture->view;
+    fbInfo.attachmentCount = static_cast<uint32_t>(std::size(fbAttachments));
+    fbInfo.pAttachments = fbAttachments;
     fbInfo.width = width;
     fbInfo.height = height;
     fbInfo.layers = 1;
@@ -396,6 +490,7 @@ void VulkanRenderDevice::ResizeRenderTarget(const Ref<ITexture>& target, uint32_
     if (tex->view != VK_NULL_HANDLE) vkDestroyImageView(m_Device, tex->view, nullptr);
     if (tex->image != VK_NULL_HANDLE) vkDestroyImage(m_Device, tex->image, nullptr);
     if (tex->memory != VK_NULL_HANDLE) vkFreeMemory(m_Device, tex->memory, nullptr);
+    DestroyDepthResourcesForTexture(*tex);
 
     tex->image = VK_NULL_HANDLE;
     tex->memory = VK_NULL_HANDLE;
@@ -419,6 +514,9 @@ void VulkanRenderDevice::ResizeRenderTarget(const Ref<ITexture>& target, uint32_
     tex->sampler = freshTex->sampler;
     tex->imguiDescriptorSet = freshTex->imguiDescriptorSet;
     tex->currentLayout = freshTex->currentLayout;
+    tex->depthImage = freshTex->depthImage;
+    tex->depthMemory = freshTex->depthMemory;
+    tex->depthView = freshTex->depthView;
     tex->width = width;
     tex->height = height;
 
@@ -429,16 +527,17 @@ void VulkanRenderDevice::BeginRenderPass(const Ref<ITexture>& target, const RHIC
     auto* tex = static_cast<VulkanTexture*>(target.get());
     VkCommandBuffer cmd = m_CommandList.cmdBuffer;
 
-    VkClearValue clearValue{};
-    clearValue.color = { clearColor.r, clearColor.g, clearColor.b, clearColor.a };
+    VkClearValue clearValues[2]{};
+    clearValues[0].color = { clearColor.r, clearColor.g, clearColor.b, clearColor.a };
+    clearValues[1].depthStencil = { 1.0f, 0 };
 
     VkRenderPassBeginInfo beginInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     beginInfo.renderPass = tex->renderPass;
     beginInfo.framebuffer = tex->framebuffer;
     beginInfo.renderArea.offset = { 0, 0 };
     beginInfo.renderArea.extent = { tex->width, tex->height };
-    beginInfo.clearValueCount = 1;
-    beginInfo.pClearValues = &clearValue;
+    beginInfo.clearValueCount = static_cast<uint32_t>(std::size(clearValues));
+    beginInfo.pClearValues = clearValues;
 
     vkCmdBeginRenderPass(cmd, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
 

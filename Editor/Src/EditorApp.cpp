@@ -5,6 +5,7 @@
 #include <imgui.h>
 #include <Windows.h>
 #include <filesystem>
+#include <iterator>
 #include <glm/glm.hpp>
 
 using namespace WireFrame;
@@ -22,7 +23,7 @@ EditorApp::EditorApp(GraphicsAPI api)
     m_ScriptEngine.Init();
 
     SetupDemoScene();
-    SetupTriangleResources();
+    SetupCubeResources();
 
     WF_INFO("WireFrame Editor ready ({0})", api == GraphicsAPI::D3D12 ? "Direct3D 12" : "Vulkan");
 }
@@ -30,8 +31,8 @@ EditorApp::EditorApp(GraphicsAPI api)
 void EditorApp::SetupDemoScene() {
     m_ActiveScene = MakeRef<Scene>();
 
-    Entity triangle = m_ActiveScene->CreateEntity("Triangle");
-    triangle.GetComponent<TransformComponent>().position = { 0.0f, 0.0f, 0.0f };
+    Entity cube = m_ActiveScene->CreateEntity("Cube");
+    cube.GetComponent<TransformComponent>().position = { 0.0f, 0.0f, 0.0f };
 
     Entity camera = m_ActiveScene->CreateEntity("Camera");
     camera.GetComponent<TransformComponent>().position = { 0.0f, 0.0f, -3.0f };
@@ -39,7 +40,7 @@ void EditorApp::SetupDemoScene() {
     m_SceneHierarchyPanel.SetContext(m_ActiveScene);
 }
 
-void EditorApp::SetupTriangleResources() {
+void EditorApp::SetupCubeResources() {
     auto& device = GetRenderDevice();
     auto exeDir = GetExecutableDirectory();
 
@@ -60,14 +61,31 @@ void EditorApp::SetupTriangleResources() {
     desc.vertexStride = sizeof(float) * 6;
     desc.topology = PrimitiveTopology::TriangleList;
     desc.colorFormat = RHIFormat::RGBA8_UNORM;
-    m_TrianglePipeline = device.CreatePipeline(desc);
+    desc.depthFormat = RHIFormat::D32_FLOAT;
+    m_CubePipeline = device.CreatePipeline(desc);
 
+    // 8 corners of a unit cube, each given a distinct color so depth-correct occlusion is obvious
+    // (a wrong depth test shows the wrong face's color through the "front" one).
     float vertices[] = {
-         0.0f,  0.5f, 0.0f,   1.0f, 0.0f, 0.0f,
-         0.5f, -0.5f, 0.0f,   0.0f, 1.0f, 0.0f,
-        -0.5f, -0.5f, 0.0f,   0.0f, 0.0f, 1.0f,
+        -0.5f, -0.5f, -0.5f,   1.0f, 0.0f, 0.0f, // 0
+         0.5f, -0.5f, -0.5f,   0.0f, 1.0f, 0.0f, // 1
+         0.5f,  0.5f, -0.5f,   0.0f, 0.0f, 1.0f, // 2
+        -0.5f,  0.5f, -0.5f,   1.0f, 1.0f, 0.0f, // 3
+        -0.5f, -0.5f,  0.5f,   1.0f, 0.0f, 1.0f, // 4
+         0.5f, -0.5f,  0.5f,   0.0f, 1.0f, 1.0f, // 5
+         0.5f,  0.5f,  0.5f,   1.0f, 1.0f, 1.0f, // 6
+        -0.5f,  0.5f,  0.5f,   1.0f, 0.5f, 0.0f, // 7
     };
-    m_TriangleVertexBuffer = device.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(float) * 6);
+    uint32_t indices[] = {
+        0, 1, 2,  0, 2, 3, // back
+        4, 6, 5,  4, 7, 6, // front
+        0, 3, 7,  0, 7, 4, // left
+        1, 5, 6,  1, 6, 2, // right
+        0, 4, 5,  0, 5, 1, // bottom
+        3, 2, 6,  3, 6, 7, // top
+    };
+    m_CubeVertexBuffer = device.CreateVertexBuffer(vertices, sizeof(vertices), sizeof(float) * 6);
+    m_CubeIndexBuffer = device.CreateIndexBuffer(indices, sizeof(indices), static_cast<uint32_t>(std::size(indices)));
     m_MVPUniformBuffer = device.CreateUniformBuffer(sizeof(glm::mat4));
 }
 
@@ -96,10 +114,11 @@ void EditorApp::OnRender() {
     device.BeginRenderPass(m_ViewportTarget, clearColor);
 
     ICommandList* cmdList = device.GetCommandList();
-    cmdList->SetPipeline(m_TrianglePipeline);
-    cmdList->SetVertexBuffer(m_TriangleVertexBuffer);
+    cmdList->SetPipeline(m_CubePipeline);
+    cmdList->SetVertexBuffer(m_CubeVertexBuffer);
+    cmdList->SetIndexBuffer(m_CubeIndexBuffer);
     cmdList->SetUniformBuffer(m_MVPUniformBuffer);
-    cmdList->Draw(3);
+    cmdList->DrawIndexed(36);
 
     device.EndRenderPass(m_ViewportTarget);
 }

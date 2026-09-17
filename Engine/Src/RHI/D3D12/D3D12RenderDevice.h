@@ -17,6 +17,9 @@ class D3D12Buffer : public IBuffer {
 public:
     ComPtr<ID3D12Resource> resource;
     D3D12_VERTEX_BUFFER_VIEW vbView{};
+    // Index buffers only.
+    D3D12_INDEX_BUFFER_VIEW ibView{};
+    uint32_t indexCount = 0;
     uint64_t size = 0;
     uint32_t stride = 0;
 
@@ -56,6 +59,11 @@ public:
     uint32_t height = 0;
     RHIFormat format = RHIFormat::RGBA8_UNORM;
 
+    // Paired depth buffer (RHIFormat::D32_FLOAT), always present - see IRenderDevice::CreateRenderTarget.
+    // Stays in D3D12_RESOURCE_STATE_DEPTH_WRITE for its whole lifetime; it is never sampled.
+    ComPtr<ID3D12Resource> depthResource;
+    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle{};
+
     uint32_t GetWidth() const override { return width; }
     uint32_t GetHeight() const override { return height; }
     RHIFormat GetFormat() const override { return format; }
@@ -69,8 +77,10 @@ public:
     void SetScissorRect(const RHIRect& rect) override;
     void SetPipeline(const Ref<IPipelineState>& pipeline) override;
     void SetVertexBuffer(const Ref<IBuffer>& buffer) override;
+    void SetIndexBuffer(const Ref<IBuffer>& buffer) override;
     void SetUniformBuffer(const Ref<IBuffer>& buffer) override;
     void Draw(uint32_t vertexCount, uint32_t startVertex) override;
+    void DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex) override;
 };
 
 class D3D12RenderDevice : public IRenderDevice {
@@ -85,6 +95,7 @@ public:
 
     Ref<IShader> CreateShaderFromFile(const ShaderDesc& desc) override;
     Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) override;
+    Ref<IBuffer> CreateIndexBuffer(const void* data, uint64_t size, uint32_t indexCount) override;
     Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) override;
 
     Ref<IBuffer> CreateUniformBuffer(uint64_t size) override;
@@ -109,6 +120,8 @@ private:
     void WaitForGpu();
     void MoveToNextFrame();
     D3D12_CPU_DESCRIPTOR_HANDLE AllocateSrvDescriptor(D3D12_GPU_DESCRIPTOR_HANDLE& outGpuHandle);
+    D3D12_CPU_DESCRIPTOR_HANDLE AllocateDsvDescriptor();
+    void CreateDepthBufferForTexture(D3D12Texture& texture, uint32_t width, uint32_t height);
 
     HWND m_Hwnd = nullptr;
     uint32_t m_Width = 0, m_Height = 0;
@@ -120,9 +133,12 @@ private:
 
     ComPtr<ID3D12DescriptorHeap> m_RtvHeap;
     ComPtr<ID3D12DescriptorHeap> m_SrvHeap; // shader-visible: [0] = ImGui font, [1..] = render target SRVs
+    ComPtr<ID3D12DescriptorHeap> m_DsvHeap; // one DSV per offscreen render target's paired depth buffer
     UINT m_RtvDescriptorSize = 0;
     UINT m_SrvDescriptorSize = 0;
+    UINT m_DsvDescriptorSize = 0;
     UINT m_SrvHeapNextIndex = 1; // slot 0 reserved for ImGui font texture
+    UINT m_DsvHeapNextIndex = 0;
 
     std::array<ComPtr<ID3D12Resource>, kFrameCount> m_BackBuffers;
     std::array<ComPtr<ID3D12CommandAllocator>, kFrameCount> m_CommandAllocators;

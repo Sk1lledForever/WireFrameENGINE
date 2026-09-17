@@ -71,6 +71,8 @@ struct PipelineDesc {
     uint32_t vertexStride = 0;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
     RHIFormat colorFormat = RHIFormat::RGBA8_UNORM;
+    // RHIFormat::Unknown (default) disables depth testing for this pipeline.
+    RHIFormat depthFormat = RHIFormat::Unknown;
 };
 
 } // namespace WireFrame

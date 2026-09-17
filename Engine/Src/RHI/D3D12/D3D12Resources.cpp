@@ -115,6 +115,47 @@ Ref<IBuffer> D3D12RenderDevice::CreateVertexBuffer(const void* data, uint64_t si
 }
 
 // ---------------------------------------------------------------------------
+// Index buffer
+// ---------------------------------------------------------------------------
+Ref<IBuffer> D3D12RenderDevice::CreateIndexBuffer(const void* data, uint64_t size, uint32_t indexCount) {
+    D3D12_HEAP_PROPERTIES heapProps{};
+    heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC resourceDesc{};
+    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    resourceDesc.Width = size;
+    resourceDesc.Height = 1;
+    resourceDesc.DepthOrArraySize = 1;
+    resourceDesc.MipLevels = 1;
+    resourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+    resourceDesc.SampleDesc.Count = 1;
+    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    resourceDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+    auto buffer = MakeRef<D3D12Buffer>();
+    WF_D3D12_CHECK(m_Device->CreateCommittedResource(
+        &heapProps, D3D12_HEAP_FLAG_NONE, &resourceDesc,
+        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&buffer->resource)));
+
+    if (data && size > 0) {
+        void* mapped = nullptr;
+        D3D12_RANGE readRange{ 0, 0 };
+        WF_D3D12_CHECK(buffer->resource->Map(0, &readRange, &mapped));
+        memcpy(mapped, data, static_cast<size_t>(size));
+        buffer->resource->Unmap(0, nullptr);
+    }
+
+    buffer->ibView.BufferLocation = buffer->resource->GetGPUVirtualAddress();
+    buffer->ibView.SizeInBytes = static_cast<UINT>(size);
+    buffer->ibView.Format = DXGI_FORMAT_R32_UINT;
+    buffer->indexCount = indexCount;
+    buffer->size = size;
+    buffer->stride = sizeof(uint32_t);
+
+    return buffer;
+}
+
+// ---------------------------------------------------------------------------
 // Uniform buffer
 // ---------------------------------------------------------------------------
 Ref<IBuffer> D3D12RenderDevice::CreateUniformBuffer(uint64_t size) {
@@ -256,11 +297,15 @@ Ref<IPipelineState> D3D12RenderDevice::CreatePipeline(const PipelineDesc& desc) 
     for (auto& rt : blendDesc.RenderTarget) rt = rtBlend;
     psoDesc.BlendState = blendDesc;
 
-    // No depth/stencil buffer exists yet at this milestone.
+    // RHIFormat::Unknown (default) means this pipeline draws with depth testing disabled.
+    const bool depthEnabled = desc.depthFormat != RHIFormat::Unknown;
     D3D12_DEPTH_STENCIL_DESC depthStencilDesc{};
-    depthStencilDesc.DepthEnable = FALSE;
+    depthStencilDesc.DepthEnable = depthEnabled ? TRUE : FALSE;
+    depthStencilDesc.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    depthStencilDesc.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
     depthStencilDesc.StencilEnable = FALSE;
     psoDesc.DepthStencilState = depthStencilDesc;
+    psoDesc.DSVFormat = depthEnabled ? ToDxgiFormat(desc.depthFormat) : DXGI_FORMAT_UNKNOWN;
 
     psoDesc.SampleMask = UINT_MAX;
     psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -341,6 +386,8 @@ Ref<ITexture> D3D12RenderDevice::CreateRenderTarget(uint32_t width, uint32_t hei
     texture->srvCpuHandle = srvCpuHandle;
     texture->srvGpuHandle = srvGpuHandle;
 
+    CreateDepthBufferForTexture(*texture, width, height);
+
     return texture;
 }
 
@@ -393,6 +440,8 @@ void D3D12RenderDevice::ResizeRenderTarget(const Ref<ITexture>& target, uint32_t
     srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srvDesc.Texture2D.MipLevels = 1;
     m_Device->CreateShaderResourceView(d3dTexture->resource.Get(), &srvDesc, d3dTexture->srvCpuHandle);
+
+    CreateDepthBufferForTexture(*d3dTexture, width, height);
 }
 
 // ---------------------------------------------------------------------------
@@ -409,10 +458,11 @@ void D3D12RenderDevice::BeginRenderPass(const Ref<ITexture>& target, const RHICl
         d3dTexture->currentState = D3D12_RESOURCE_STATE_RENDER_TARGET;
     }
 
-    m_GraphicsCommandList->OMSetRenderTargets(1, &d3dTexture->rtvHandle, FALSE, nullptr);
+    m_GraphicsCommandList->OMSetRenderTargets(1, &d3dTexture->rtvHandle, FALSE, &d3dTexture->dsvHandle);
 
     const float clear[4] = { clearColor.r, clearColor.g, clearColor.b, clearColor.a };
     m_GraphicsCommandList->ClearRenderTargetView(d3dTexture->rtvHandle, clear, 0, nullptr);
+    m_GraphicsCommandList->ClearDepthStencilView(d3dTexture->dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     D3D12_VIEWPORT viewport{ 0.0f, 0.0f, static_cast<float>(d3dTexture->width), static_cast<float>(d3dTexture->height), 0.0f, 1.0f };
     D3D12_RECT scissor{ 0, 0, static_cast<LONG>(d3dTexture->width), static_cast<LONG>(d3dTexture->height) };

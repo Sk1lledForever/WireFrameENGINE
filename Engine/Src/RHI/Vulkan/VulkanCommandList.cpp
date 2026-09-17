@@ -35,6 +35,11 @@ void VulkanCommandList::SetVertexBuffer(const Ref<IBuffer>& buffer) {
     vkCmdBindVertexBuffers(cmdBuffer, 0, 1, buffers, offsets);
 }
 
+void VulkanCommandList::SetIndexBuffer(const Ref<IBuffer>& buffer) {
+    auto* vkBuffer = static_cast<VulkanBuffer*>(buffer.get());
+    vkCmdBindIndexBuffer(cmdBuffer, vkBuffer->buffer, 0, VK_INDEX_TYPE_UINT32);
+}
+
 void VulkanCommandList::SetUniformBuffer(const Ref<IBuffer>& buffer) {
     if (!buffer || currentPipelineLayout == VK_NULL_HANDLE) return;
     auto* vkBuffer = static_cast<VulkanBuffer*>(buffer.get());
@@ -44,6 +49,10 @@ void VulkanCommandList::SetUniformBuffer(const Ref<IBuffer>& buffer) {
 
 void VulkanCommandList::Draw(uint32_t vertexCount, uint32_t startVertex) {
     vkCmdDraw(cmdBuffer, vertexCount, 1, startVertex, 0);
+}
+
+void VulkanCommandList::DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex) {
+    vkCmdDrawIndexed(cmdBuffer, indexCount, 1, startIndex, baseVertex, 0);
 }
 
 } // namespace WireFrame

@@ -29,7 +29,7 @@ protected:
 
 private:
     void SetupDemoScene();
-    void SetupTriangleResources();
+    void SetupCubeResources();
 
     WireFrame::Ref<WireFrame::Scene> m_ActiveScene;
     WireFrame::LuaScriptEngine m_ScriptEngine;
@@ -38,8 +38,9 @@ private:
     uint32_t m_ViewportWidth = 1280;
     uint32_t m_ViewportHeight = 720;
 
-    WireFrame::Ref<WireFrame::IPipelineState> m_TrianglePipeline;
-    WireFrame::Ref<WireFrame::IBuffer> m_TriangleVertexBuffer;
+    WireFrame::Ref<WireFrame::IPipelineState> m_CubePipeline;
+    WireFrame::Ref<WireFrame::IBuffer> m_CubeVertexBuffer;
+    WireFrame::Ref<WireFrame::IBuffer> m_CubeIndexBuffer;
     WireFrame::Ref<WireFrame::IBuffer> m_MVPUniformBuffer;
 
     EditorCamera m_Camera;

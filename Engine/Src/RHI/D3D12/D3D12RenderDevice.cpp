@@ -121,6 +121,14 @@ void D3D12RenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t 
     WF_D3D12_CHECK(m_Device->CreateDescriptorHeap(&srvHeapDesc, IID_PPV_ARGS(&m_SrvHeap)));
     m_SrvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
+    // DSV heap: one depth-stencil view per offscreen render target's paired depth buffer.
+    D3D12_DESCRIPTOR_HEAP_DESC dsvHeapDesc{};
+    dsvHeapDesc.NumDescriptors = 16;
+    dsvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+    dsvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    WF_D3D12_CHECK(m_Device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_DsvHeap)));
+    m_DsvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+
     CreateSwapChainResources();
 
     // Per-frame command allocators + one graphics command list ---------------------
@@ -288,6 +296,50 @@ D3D12_CPU_DESCRIPTOR_HANDLE D3D12RenderDevice::AllocateSrvDescriptor(D3D12_GPU_D
 
     outGpuHandle = gpuHandle;
     return cpuHandle;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE D3D12RenderDevice::AllocateDsvDescriptor() {
+    const UINT index = m_DsvHeapNextIndex++;
+
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_DsvHeap->GetCPUDescriptorHandleForHeapStart();
+    cpuHandle.ptr += static_cast<SIZE_T>(index) * m_DsvDescriptorSize;
+    return cpuHandle;
+}
+
+// Creates (or recreates, for resize) the D32_FLOAT depth buffer paired with an offscreen render
+// target. Always resident in D3D12_RESOURCE_STATE_DEPTH_WRITE - it is only ever written to, never
+// sampled, so no state transitions are needed around BeginRenderPass/EndRenderPass.
+void D3D12RenderDevice::CreateDepthBufferForTexture(D3D12Texture& texture, uint32_t width, uint32_t height) {
+    D3D12_HEAP_PROPERTIES heapProps{};
+    heapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC depthDesc{};
+    depthDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    depthDesc.Width = width;
+    depthDesc.Height = height;
+    depthDesc.DepthOrArraySize = 1;
+    depthDesc.MipLevels = 1;
+    depthDesc.Format = DXGI_FORMAT_D32_FLOAT;
+    depthDesc.SampleDesc.Count = 1;
+    depthDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    D3D12_CLEAR_VALUE depthClearValue{};
+    depthClearValue.Format = DXGI_FORMAT_D32_FLOAT;
+    depthClearValue.DepthStencil.Depth = 1.0f;
+    depthClearValue.DepthStencil.Stencil = 0;
+
+    WF_D3D12_CHECK(m_Device->CreateCommittedResource(
+        &heapProps, D3D12_HEAP_FLAG_NONE, &depthDesc,
+        D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClearValue, IID_PPV_ARGS(&texture.depthResource)));
+
+    if (texture.dsvHandle.ptr == 0) {
+        texture.dsvHandle = AllocateDsvDescriptor();
+    }
+
+    D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+    dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
+    dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    m_Device->CreateDepthStencilView(texture.depthResource.Get(), &dsvDesc, texture.dsvHandle);
 }
 
 } // namespace WireFrame

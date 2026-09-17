@@ -34,6 +34,8 @@ public:
     // Resource creation -------------------------------------------------------
     virtual Ref<IShader> CreateShaderFromFile(const ShaderDesc& desc) = 0;
     virtual Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) = 0;
+    // Indices are always uint32_t.
+    virtual Ref<IBuffer> CreateIndexBuffer(const void* data, uint64_t size, uint32_t indexCount) = 0;
     virtual Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) = 0;
 
     // Small, host-visible/persistently-mapped buffer for per-draw shader data (currently: one
@@ -43,12 +45,15 @@ public:
     virtual Ref<IBuffer> CreateUniformBuffer(uint64_t size) = 0;
     virtual void UpdateUniformBuffer(const Ref<IBuffer>& buffer, const void* data, uint64_t size) = 0;
 
-    // Offscreen scene render target, displayed inside the Editor's Viewport panel.
+    // Offscreen scene render target, displayed inside the Editor's Viewport panel. Every render
+    // target owns a paired depth buffer internally (RHIFormat::D32_FLOAT) - there is no way to
+    // create a color-only target, since nothing in the engine renders without depth testing.
     virtual Ref<ITexture> CreateRenderTarget(uint32_t width, uint32_t height) = 0;
     virtual void ResizeRenderTarget(const Ref<ITexture>& target, uint32_t width, uint32_t height) = 0;
 
     // Begins/ends a render pass into an offscreen target (as opposed to the swapchain backbuffer).
-    // EndRenderPass leaves the target in a shader-readable state so it can be sampled by ImGui.
+    // Clears both the color and the paired depth buffer. EndRenderPass leaves the color target in
+    // a shader-readable state so it can be sampled by ImGui.
     virtual void BeginRenderPass(const Ref<ITexture>& target, const RHIClearColor& clearColor) = 0;
     virtual void EndRenderPass(const Ref<ITexture>& target) = 0;
 

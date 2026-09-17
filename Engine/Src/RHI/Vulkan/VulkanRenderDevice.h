@@ -20,6 +20,9 @@ public:
     uint64_t size = 0;
     uint32_t stride = 0;
 
+    // Index buffers only.
+    uint32_t indexCount = 0;
+
     // Uniform buffers only: persistently mapped pointer + the descriptor set that binds this
     // buffer at binding 0 (allocated against VulkanRenderDevice::m_UboSetLayout).
     void* mapped = nullptr;
@@ -59,6 +62,12 @@ public:
     uint32_t width = 0, height = 0;
     RHIFormat format = RHIFormat::RGBA8_UNORM;
 
+    // Paired depth buffer (VK_FORMAT_D32_SFLOAT), always present - see IRenderDevice::CreateRenderTarget.
+    // Stays in VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL for its whole lifetime.
+    VkImage depthImage = VK_NULL_HANDLE;
+    VkDeviceMemory depthMemory = VK_NULL_HANDLE;
+    VkImageView depthView = VK_NULL_HANDLE;
+
     uint32_t GetWidth() const override { return width; }
     uint32_t GetHeight() const override { return height; }
     RHIFormat GetFormat() const override { return format; }
@@ -73,8 +82,10 @@ public:
     void SetScissorRect(const RHIRect& rect) override;
     void SetPipeline(const Ref<IPipelineState>& pipeline) override;
     void SetVertexBuffer(const Ref<IBuffer>& buffer) override;
+    void SetIndexBuffer(const Ref<IBuffer>& buffer) override;
     void SetUniformBuffer(const Ref<IBuffer>& buffer) override;
     void Draw(uint32_t vertexCount, uint32_t startVertex) override;
+    void DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex) override;
 };
 
 class VulkanRenderDevice : public IRenderDevice {
@@ -89,6 +100,7 @@ public:
 
     Ref<IShader> CreateShaderFromFile(const ShaderDesc& desc) override;
     Ref<IBuffer> CreateVertexBuffer(const void* data, uint64_t size, uint32_t stride) override;
+    Ref<IBuffer> CreateIndexBuffer(const void* data, uint64_t size, uint32_t indexCount) override;
     Ref<IPipelineState> CreatePipeline(const PipelineDesc& desc) override;
 
     Ref<IBuffer> CreateUniformBuffer(uint64_t size) override;
@@ -116,6 +128,8 @@ private:
                                VkBuffer& outBuffer, VkDeviceMemory& outMemory);
     VkCommandBuffer BeginSingleTimeCommands();
     void EndSingleTimeCommands(VkCommandBuffer cmd);
+    void CreateDepthResourcesForTexture(VulkanTexture& texture, uint32_t width, uint32_t height);
+    void DestroyDepthResourcesForTexture(VulkanTexture& texture);
 
     HWND m_Hwnd = nullptr;
     uint32_t m_Width = 0, m_Height = 0;
