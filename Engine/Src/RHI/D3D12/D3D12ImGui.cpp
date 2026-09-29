@@ -1,9 +1,7 @@
 #include "RHI/D3D12/D3D12RenderDevice.h"
-#include "Platform/Win32/Win32Window.h"
-
 #include <imgui.h>
 #include <imgui_impl_dx12.h>
-#include <imgui_impl_win32.h>
+#include <imgui_impl_glfw.h>
 
 namespace WireFrame {
 
@@ -20,7 +18,8 @@ void D3D12RenderDevice::InitImGuiBackend(void* nativeWindowHandle) {
 
     ImGui::StyleColorsDark();
 
-    ImGui_ImplWin32_Init(nativeWindowHandle);
+    // install_callbacks = true: ImGui chains to the input callbacks GlfwWindow already installed.
+    ImGui_ImplGlfw_InitForOther(static_cast<GLFWwindow*>(nativeWindowHandle), true);
 
     // Slot 0 of the shader-visible SRV heap is reserved for ImGui's font texture. We use the
     // backend's legacy single-descriptor mode (still supported alongside the newer dynamic
@@ -42,7 +41,6 @@ void D3D12RenderDevice::InitImGuiBackend(void* nativeWindowHandle) {
 
     ImGui_ImplDX12_Init(&initInfo);
 
-    Window_SetImGuiHandlerEnabled(true);
     m_ImGuiInitialized = true;
 
     WF_CORE_INFO("Dear ImGui D3D12 backend initialized");
@@ -57,10 +55,9 @@ void D3D12RenderDevice::ShutdownImGuiBackend() {
     WaitForGpu();
 
     ImGui_ImplDX12_Shutdown();
-    ImGui_ImplWin32_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
-    Window_SetImGuiHandlerEnabled(false);
     m_ImGuiInitialized = false;
 }
 
@@ -69,7 +66,7 @@ void D3D12RenderDevice::ShutdownImGuiBackend() {
 // ---------------------------------------------------------------------------
 void D3D12RenderDevice::NewImGuiFrame() {
     ImGui_ImplDX12_NewFrame();
-    ImGui_ImplWin32_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
 }
 
 // ---------------------------------------------------------------------------

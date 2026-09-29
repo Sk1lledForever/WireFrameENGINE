@@ -18,9 +18,8 @@ struct WindowProps {
 using WindowResizeCallback = std::function<void(uint32_t width, uint32_t height)>;
 using WindowCloseCallback = std::function<void()>;
 
-// Thin abstraction over a native OS window. Only a Win32 implementation exists today
-// (Win32Window); the interface exists so a future Linux/macOS platform layer can plug in
-// without touching Application or the RHI.
+// Thin abstraction over a native OS window. The only implementation is GlfwWindow, which covers
+// Windows, macOS and Linux; GetNativeHandle() returns the underlying GLFWwindow*.
 class WF_API Window {
 public:
     virtual ~Window() = default;

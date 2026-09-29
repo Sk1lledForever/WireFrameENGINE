@@ -2,6 +2,7 @@
 #include "WireFrame/Scene/Components.h"
 
 #include <imgui.h>
+#include <cstdio>
 #include <cstring>
 
 using namespace WireFrame;
@@ -32,7 +33,7 @@ void InspectorPanel::OnImGuiRender(Entity selected) {
         if (selected.HasComponent<NameComponent>()) {
             auto& name = selected.GetComponent<NameComponent>().name;
             char buffer[256];
-            strncpy_s(buffer, name.c_str(), sizeof(buffer));
+            std::snprintf(buffer, sizeof(buffer), "%s", name.c_str());
             if (ImGui::InputText("Name", buffer, sizeof(buffer))) {
                 name = buffer;
             }

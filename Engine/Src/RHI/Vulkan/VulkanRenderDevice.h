@@ -11,6 +11,8 @@
 #include <array>
 #include <vector>
 
+struct GLFWwindow;
+
 namespace WireFrame {
 
 class VulkanBuffer : public IBuffer {
@@ -131,7 +133,7 @@ private:
     void CreateDepthResourcesForTexture(VulkanTexture& texture, uint32_t width, uint32_t height);
     void DestroyDepthResourcesForTexture(VulkanTexture& texture);
 
-    HWND m_Hwnd = nullptr;
+    GLFWwindow* m_Window = nullptr;
     uint32_t m_Width = 0, m_Height = 0;
 
     VkInstance m_Instance = VK_NULL_HANDLE;

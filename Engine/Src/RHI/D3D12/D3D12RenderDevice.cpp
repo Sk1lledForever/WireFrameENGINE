@@ -1,6 +1,10 @@
 #include "RHI/D3D12/D3D12RenderDevice.h"
 
 #include <dxgidebug.h>
+
+#include <GLFW/glfw3.h>
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
 #include <string>
 
 namespace WireFrame {
@@ -22,7 +26,8 @@ D3D12_RESOURCE_BARRIER MakeTransitionBarrier(ID3D12Resource* resource, D3D12_RES
 // Init
 // ---------------------------------------------------------------------------
 void D3D12RenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t height) {
-    m_Hwnd = static_cast<HWND>(nativeWindowHandle);
+    // The window layer hands out a GLFWwindow*; DXGI needs the underlying HWND.
+    m_Hwnd = glfwGetWin32Window(static_cast<GLFWwindow*>(nativeWindowHandle));
     m_Width = width;
     m_Height = height;
 

@@ -8,6 +8,8 @@
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
 
+#include <GLFW/glfw3.h>
+
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -19,6 +21,32 @@ namespace WireFrame {
 namespace {
 
 constexpr const char* kValidationLayerName = "VK_LAYER_KHRONOS_validation";
+
+// Spelled out rather than using the VK_KHR_PORTABILITY_* macros so this compiles against older
+// Vulkan headers too. Both are only present on non-conformant "portability" implementations -
+// in practice MoltenVK on macOS.
+constexpr const char* kPortabilityEnumerationExtName = "VK_KHR_portability_enumeration";
+constexpr const char* kPortabilitySubsetExtName = "VK_KHR_portability_subset";
+
+bool IsInstanceExtensionAvailable(const char* name) {
+    uint32_t count = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> exts(count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, exts.data());
+    return std::any_of(exts.begin(), exts.end(), [name](const VkExtensionProperties& e) {
+        return std::strcmp(e.extensionName, name) == 0;
+    });
+}
+
+bool IsDeviceExtensionAvailable(VkPhysicalDevice device, const char* name) {
+    uint32_t count = 0;
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> exts(count);
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &count, exts.data());
+    return std::any_of(exts.begin(), exts.end(), [name](const VkExtensionProperties& e) {
+        return std::strcmp(e.extensionName, name) == 0;
+    });
+}
 
 bool CheckValidationLayerSupport() {
     uint32_t layerCount = 0;
@@ -105,14 +133,7 @@ bool SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, VkPhysicalD
             continue;
         }
 
-        uint32_t extCount = 0;
-        vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, nullptr);
-        std::vector<VkExtensionProperties> exts(extCount);
-        vkEnumerateDeviceExtensionProperties(device, nullptr, &extCount, exts.data());
-        bool hasSwapchainExt = std::any_of(exts.begin(), exts.end(), [](const VkExtensionProperties& e) {
-            return std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
-        });
-        if (!hasSwapchainExt) {
+        if (!IsDeviceExtensionAvailable(device, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
             continue;
         }
 
@@ -146,7 +167,7 @@ bool SelectPhysicalDevice(VkInstance instance, VkSurfaceKHR surface, VkPhysicalD
 } // namespace
 
 void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t height) {
-    m_Hwnd = reinterpret_cast<HWND>(nativeWindowHandle);
+    m_Window = static_cast<GLFWwindow*>(nativeWindowHandle);
     m_Width = width;
     m_Height = height;
 
@@ -169,8 +190,24 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
     appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
     appInfo.apiVersion = apiVersion;
 
-    std::vector<const char*> instanceExtensions = { VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME };
+    // GLFW knows which surface extensions this platform needs (VK_KHR_win32_surface on Windows,
+    // VK_EXT_metal_surface on macOS, xlib/xcb/wayland on Linux) - always includes VK_KHR_surface.
+    uint32_t glfwExtensionCount = 0;
+    const char** glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+    if (!glfwExtensions) {
+        WF_CORE_CRITICAL("GLFW reports no Vulkan support (Vulkan loader not found?)");
+        throw std::runtime_error("Vulkan is not available on this system");
+    }
+    std::vector<const char*> instanceExtensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
     std::vector<const char*> enabledLayers;
+
+    // MoltenVK is a "portability" implementation: since loader 1.3.216 it's only enumerated if the
+    // app opts in via VK_KHR_portability_enumeration + the matching instance-create flag.
+    VkInstanceCreateFlags instanceFlags = 0;
+    if (IsInstanceExtensionAvailable(kPortabilityEnumerationExtName)) {
+        instanceExtensions.push_back(kPortabilityEnumerationExtName);
+        instanceFlags |= 0x00000001; // VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
+    }
 
 #ifdef WF_DEBUG
     instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
@@ -185,6 +222,7 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
 #endif
 
     VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    instanceInfo.flags = instanceFlags;
     instanceInfo.pApplicationInfo = &appInfo;
     instanceInfo.enabledExtensionCount = static_cast<uint32_t>(instanceExtensions.size());
     instanceInfo.ppEnabledExtensionNames = instanceExtensions.data();
@@ -214,11 +252,8 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
     }
 #endif
 
-    // --- Win32 surface --------------------------------------------------------
-    VkWin32SurfaceCreateInfoKHR surfaceInfo{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    surfaceInfo.hinstance = GetModuleHandle(nullptr);
-    surfaceInfo.hwnd = m_Hwnd;
-    WF_VK_CHECK(vkCreateWin32SurfaceKHR(m_Instance, &surfaceInfo, nullptr, &m_Surface));
+    // --- Window surface (platform-specific creation handled by GLFW) ------------
+    WF_VK_CHECK(glfwCreateWindowSurface(m_Instance, m_Window, nullptr, &m_Surface));
 
     // --- Physical device --------------------------------------------------------
     if (!SelectPhysicalDevice(m_Instance, m_Surface, m_PhysicalDevice, m_GraphicsQueueFamily)) {
@@ -233,15 +268,19 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
     queueCreateInfo.queueCount = 1;
     queueCreateInfo.pQueuePriorities = &queuePriority;
 
-    const char* deviceExtensions[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    std::vector<const char*> deviceExtensions = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    // The spec requires enabling VK_KHR_portability_subset whenever a device exposes it (MoltenVK).
+    if (IsDeviceExtensionAvailable(m_PhysicalDevice, kPortabilitySubsetExtName)) {
+        deviceExtensions.push_back(kPortabilitySubsetExtName);
+    }
     VkPhysicalDeviceFeatures deviceFeatures{};
 
     VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &queueCreateInfo;
     deviceInfo.pEnabledFeatures = &deviceFeatures;
-    deviceInfo.enabledExtensionCount = 1;
-    deviceInfo.ppEnabledExtensionNames = deviceExtensions;
+    deviceInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
+    deviceInfo.ppEnabledExtensionNames = deviceExtensions.data();
     // Device-level validation layers are deprecated since Vulkan 1.0 - only instance-level
     // layers (already enabled above, on m_Instance) do anything on current drivers/loaders.
     deviceInfo.enabledLayerCount = 0;
@@ -304,7 +343,9 @@ void VulkanRenderDevice::Init(void* nativeWindowHandle, uint32_t width, uint32_t
     uboBinding.binding = 0;
     uboBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     uboBinding.descriptorCount = 1;
-    uboBinding.stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS;
+    // Not VK_SHADER_STAGE_ALL_GRAPHICS: that includes geometry/tessellation stages, which
+    // MoltenVK doesn't support.
+    uboBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
     VkDescriptorSetLayoutCreateInfo uboLayoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     uboLayoutInfo.bindingCount = 1;

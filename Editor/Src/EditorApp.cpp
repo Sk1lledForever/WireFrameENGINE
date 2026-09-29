@@ -2,20 +2,13 @@
 #include "WireFrame/Core/Log.h"
 #include "WireFrame/Scene/Components.h"
 
+#include "WireFrame/Core/Platform.h"
+
 #include <imgui.h>
-#include <Windows.h>
 #include <filesystem>
 #include <glm/glm.hpp>
 
 using namespace WireFrame;
-
-namespace {
-std::filesystem::path GetExecutableDirectory() {
-    wchar_t buffer[MAX_PATH];
-    GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    return std::filesystem::path(buffer).parent_path();
-}
-}
 
 EditorApp::EditorApp(GraphicsAPI api)
     : Application(ApplicationSpec{ "WireFrame Editor", 1600, 900, api }) {
@@ -42,7 +35,7 @@ void EditorApp::SetupDemoScene() {
     cube2.AddComponent<MeshComponent>(cubeMesh);
 
     Ref<Mesh> icosahedronMesh = Mesh::LoadFromFile(
-        GetRenderDevice(), (GetExecutableDirectory() / "Assets" / "Models" / "Icosahedron.obj").string());
+        GetRenderDevice(), (Platform::GetExecutableDirectory() / "Assets" / "Models" / "Icosahedron.obj").string());
     if (icosahedronMesh) {
         Entity icosahedron = m_ActiveScene->CreateEntity("Icosahedron");
         icosahedron.GetComponent<TransformComponent>().position = { -1.5f, 0.0f, 0.0f };
@@ -57,7 +50,7 @@ void EditorApp::SetupDemoScene() {
 
 void EditorApp::SetupRenderResources() {
     auto& device = GetRenderDevice();
-    auto exeDir = GetExecutableDirectory();
+    auto exeDir = Platform::GetExecutableDirectory();
 
     m_ViewportTarget = device.CreateRenderTarget(m_ViewportWidth, m_ViewportHeight);
 

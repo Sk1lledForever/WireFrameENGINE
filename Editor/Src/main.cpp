@@ -2,6 +2,8 @@
 #include "WireFrame/Core/Log.h"
 
 #include <cstring>
+
+#if defined(_WIN32)
 #include <cstdio>
 #include <Windows.h>
 #include <DbgHelp.h>
@@ -62,12 +64,20 @@ LONG WINAPI CrashHandler(EXCEPTION_POINTERS* info) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 }
+#endif
 
 int main(int argc, char** argv) {
+#if defined(_WIN32)
     SetUnhandledExceptionFilter(CrashHandler);
+#endif
     WireFrame::Log::Init();
 
+    // D3D12 by default where it exists; Vulkan (MoltenVK on macOS) everywhere else.
+#if defined(WIREFRAME_ENABLE_D3D12)
     WireFrame::GraphicsAPI api = WireFrame::GraphicsAPI::D3D12;
+#else
+    WireFrame::GraphicsAPI api = WireFrame::GraphicsAPI::Vulkan;
+#endif
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--vulkan") == 0) {
             api = WireFrame::GraphicsAPI::Vulkan;

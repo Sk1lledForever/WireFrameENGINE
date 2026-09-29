@@ -5,8 +5,8 @@
 
 namespace WireFrame {
 
-// Key codes are Win32 virtual-key codes today (single supported platform). If/when a
-// second platform lands this becomes a translated enum instead of a passthrough.
+// Key codes are GLFW key codes (GLFW_KEY_*) - GLFW already translates each OS's native codes,
+// so they're identical on every platform. Mouse buttons: 0 = left, 1 = right, 2 = middle.
 using KeyCode = int32_t;
 using MouseCode = int32_t;
 
@@ -20,7 +20,7 @@ public:
     // meant to be polled once per frame (e.g. by a camera controller).
     static float ConsumeScrollDelta();
 
-    // Called by the Win32 window's message pump; not for game/editor code to call.
+    // Called by the window's event callbacks; not for game/editor code to call.
     static void SetKeyState(KeyCode key, bool down);
     static void SetMouseButtonState(MouseCode button, bool down);
     static void SetMousePosition(float x, float y);

@@ -1,8 +1,9 @@
 set(ENGINE_CORE_SOURCES
     Src/Core/Log.cpp
     Src/Core/Application.cpp
-    Src/Platform/Win32/Win32Window.cpp
-    Src/Platform/Win32/Win32Input.cpp
+    Src/Platform/GLFW/GlfwWindow.cpp
+    Src/Platform/Input.cpp
+    Src/Platform/Platform.cpp
     Src/RHI/RHIFactory.cpp
     Src/Scene/Scene.cpp
     Src/Scene/Entity.cpp
@@ -77,10 +78,9 @@ target_link_libraries(WireFrameEngine
         lua
     PRIVATE
         imgui
+        glfw
         tinyobjloader
 )
-
-target_link_libraries(WireFrameEngine PRIVATE user32.lib gdi32.lib)
 
 set_target_properties(WireFrameEngine PROPERTIES
     RUNTIME_OUTPUT_NAME "WireFrameEngine"

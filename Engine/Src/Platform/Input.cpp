@@ -5,7 +5,7 @@
 namespace WireFrame {
 
 namespace {
-    std::array<bool, 256> s_Keys{};
+    std::array<bool, 512> s_Keys{}; // GLFW_KEY_LAST is 348
     std::array<bool, 8> s_MouseButtons{};
     float s_MouseX = 0.0f;
     float s_MouseY = 0.0f;

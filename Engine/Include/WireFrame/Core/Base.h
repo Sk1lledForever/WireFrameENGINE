@@ -15,6 +15,8 @@
 
 #if defined(_MSC_VER)
     #define WF_DEBUGBREAK() __debugbreak()
+#elif defined(__clang__)
+    #define WF_DEBUGBREAK() __builtin_debugtrap()
 #else
     #define WF_DEBUGBREAK()
 #endif

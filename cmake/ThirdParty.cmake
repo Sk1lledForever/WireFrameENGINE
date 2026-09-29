@@ -36,6 +36,27 @@ set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glm EnTT spdlog)
 
 # ---------------------------------------------------------------------------
+# GLFW - cross-platform window/input layer (Win32, Cocoa, X11/Wayland). Also creates the
+# Vulkan surface for us on every platform, which is what lets the Vulkan backend run on macOS
+# through MoltenVK.
+# ---------------------------------------------------------------------------
+FetchContent_Declare(
+    glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG        3.4
+    GIT_SHALLOW    TRUE
+)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+# SHARED for the same reason as imgui below: both the engine and imgui's GLFW platform backend
+# call into GLFW, and GLFW keeps its state (the _glfw struct) in a global - a static library
+# would give each shared library its own uninitialized copy.
+set(GLFW_LIBRARY_TYPE SHARED CACHE STRING "" FORCE)
+FetchContent_MakeAvailable(glfw)
+
+# ---------------------------------------------------------------------------
 # Dear ImGui (docking branch) - no CMakeLists upstream, build our own target
 # ---------------------------------------------------------------------------
 FetchContent_Declare(
@@ -65,14 +86,16 @@ target_include_directories(imgui PUBLIC
 )
 # IMGUI_API/IMGUI_IMPL_API control dllexport/dllimport: exported while compiling imgui's own
 # sources (PRIVATE), imported for everyone linking against the imgui target (INTERFACE).
-target_compile_definitions(imgui PRIVATE "IMGUI_API=__declspec(dllexport)" "IMGUI_IMPL_API=__declspec(dllexport)")
-target_compile_definitions(imgui INTERFACE "IMGUI_API=__declspec(dllimport)" "IMGUI_IMPL_API=__declspec(dllimport)")
-
+# Only needed on Windows - on macOS/Linux shared-library symbols are visible by default.
 if(WIN32)
-    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp)
-    target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR}/backends)
-    target_link_libraries(imgui PRIVATE user32.lib gdi32.lib)
+    target_compile_definitions(imgui PRIVATE "IMGUI_API=__declspec(dllexport)" "IMGUI_IMPL_API=__declspec(dllexport)")
+    target_compile_definitions(imgui INTERFACE "IMGUI_API=__declspec(dllimport)" "IMGUI_IMPL_API=__declspec(dllimport)")
 endif()
+
+# GLFW platform backend on every OS (replaces the old imgui_impl_win32 backend).
+target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(imgui PUBLIC glfw)
 
 if(WIREFRAME_ENABLE_D3D12)
     target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
@@ -110,6 +133,8 @@ add_library(lua STATIC ${LUA_SOURCES})
 target_include_directories(lua PUBLIC ${lua_SOURCE_DIR}/src)
 if(WIN32)
     target_compile_definitions(lua PRIVATE LUA_USE_WINDOWS)
+elseif(APPLE)
+    target_compile_definitions(lua PRIVATE LUA_USE_MACOSX)
 endif()
 set_target_properties(lua PROPERTIES LINKER_LANGUAGE C)
 

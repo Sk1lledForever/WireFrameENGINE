@@ -1,18 +1,11 @@
 #include "Panels/ContentBrowserPanel.h"
 
-#include <imgui.h>
-#include <Windows.h>
+#include "WireFrame/Core/Platform.h"
 
-namespace {
-std::filesystem::path GetExecutableDirectory() {
-    wchar_t buffer[MAX_PATH];
-    GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    return std::filesystem::path(buffer).parent_path();
-}
-}
+#include <imgui.h>
 
 ContentBrowserPanel::ContentBrowserPanel() {
-    m_BaseDirectory = GetExecutableDirectory() / "Assets";
+    m_BaseDirectory = WireFrame::Platform::GetExecutableDirectory() / "Assets";
     std::filesystem::create_directories(m_BaseDirectory);
     m_CurrentDirectory = m_BaseDirectory;
 }

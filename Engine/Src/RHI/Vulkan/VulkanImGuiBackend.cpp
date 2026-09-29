@@ -2,11 +2,9 @@
 // Editor code stays backend-agnostic by only ever calling through IRenderDevice.
 
 #include "RHI/Vulkan/VulkanRenderDevice.h"
-#include "Platform/Win32/Win32Window.h"
-
 #include <imgui.h>
+#include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
-#include <imgui_impl_win32.h>
 
 namespace WireFrame {
 
@@ -19,23 +17,10 @@ void VulkanRenderDevice::InitImGuiBackend(void* nativeWindowHandle) {
 
     ImGui::StyleColorsDark();
 
-    ImGui_ImplWin32_Init(nativeWindowHandle);
-
-    // The Win32 platform backend always advertises ImGuiBackendFlags_PlatformHasViewports
-    // (it's capable of multi-viewport regardless of whether ViewportsEnable is actually turned
-    // on), and ImGui_ImplVulkan_Init() asserts that this callback exists whenever that backend
-    // flag is set - even though we don't enable multi-viewport - since the renderer backend is
-    // API-agnostic about how a platform window's VkSurfaceKHR gets created. So the app (us) has
-    // to provide it.
-    ImGui::GetPlatformIO().Platform_CreateVkSurface = [](ImGuiViewport* vp, ImU64 vkInstance, const void* vkAllocator, ImU64* outVkSurface) -> int {
-        VkWin32SurfaceCreateInfoKHR createInfo{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
-        createInfo.hinstance = GetModuleHandle(nullptr);
-        createInfo.hwnd = static_cast<HWND>(vp->PlatformHandle);
-        return static_cast<int>(vkCreateWin32SurfaceKHR(
-            reinterpret_cast<VkInstance>(vkInstance), &createInfo,
-            reinterpret_cast<const VkAllocationCallbacks*>(vkAllocator),
-            reinterpret_cast<VkSurfaceKHR*>(outVkSurface)));
-    };
+    // install_callbacks = true: ImGui chains to the input callbacks GlfwWindow already installed.
+    // The GLFW backend also provides Platform_CreateVkSurface (via glfwCreateWindowSurface), which
+    // ImGui_ImplVulkan_Init asserts on whenever the platform backend advertises viewport support.
+    ImGui_ImplGlfw_InitForVulkan(static_cast<GLFWwindow*>(nativeWindowHandle), true);
 
     VkPhysicalDeviceProperties deviceProps;
     vkGetPhysicalDeviceProperties(m_PhysicalDevice, &deviceProps);
@@ -69,7 +54,6 @@ void VulkanRenderDevice::InitImGuiBackend(void* nativeWindowHandle) {
     // Font atlas upload happens automatically on the first NewFrame() in current imgui versions
     // (ImGuiBackendFlags_RendererHasTextures) - no manual one-off command buffer needed here.
 
-    Window_SetImGuiHandlerEnabled(true);
     m_ImGuiInitialized = true;
 
     WF_CORE_INFO("ImGui Vulkan backend initialized");
@@ -83,10 +67,9 @@ void VulkanRenderDevice::ShutdownImGuiBackend() {
     vkDeviceWaitIdle(m_Device);
 
     ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplWin32_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
-    Window_SetImGuiHandlerEnabled(false);
     m_ImGuiInitialized = false;
 
     WF_CORE_INFO("ImGui Vulkan backend shut down");
@@ -94,7 +77,7 @@ void VulkanRenderDevice::ShutdownImGuiBackend() {
 
 void VulkanRenderDevice::NewImGuiFrame() {
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplWin32_NewFrame();
+    ImGui_ImplGlfw_NewFrame();
 }
 
 void VulkanRenderDevice::RenderImGuiDrawData() {
