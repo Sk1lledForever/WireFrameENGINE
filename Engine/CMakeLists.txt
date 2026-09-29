@@ -7,6 +7,7 @@ set(ENGINE_CORE_SOURCES
     Src/Scene/Scene.cpp
     Src/Scene/Entity.cpp
     Src/Scripting/LuaScriptEngine.cpp
+    Src/Renderer/Mesh.cpp
 )
 
 if(WIREFRAME_ENABLE_D3D12)
@@ -76,6 +77,7 @@ target_link_libraries(WireFrameEngine
         lua
     PRIVATE
         imgui
+        tinyobjloader
 )
 
 target_link_libraries(WireFrameEngine PRIVATE user32.lib gdi32.lib)
@@ -90,4 +92,11 @@ add_custom_command(TARGET WireFrameEngine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/Assets/Shaders/HLSL
         $<TARGET_FILE_DIR:WireFrameEngine>/Assets/Shaders/HLSL
+)
+
+# Copy sample mesh assets (OBJ files loaded via Mesh::LoadFromFile) next to the executables.
+add_custom_command(TARGET WireFrameEngine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/Assets/Models
+        $<TARGET_FILE_DIR:WireFrameEngine>/Assets/Models
 )

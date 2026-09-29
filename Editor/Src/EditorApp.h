@@ -16,6 +16,8 @@
 #include "Panels/ViewportPanel.h"
 #include "EditorCamera.h"
 
+#include <vector>
+
 namespace WireFrame { class Entity; }
 
 class EditorApp : public WireFrame::Application {
@@ -29,7 +31,7 @@ protected:
 
 private:
     void SetupDemoScene();
-    void SetupCubeResources();
+    void SetupRenderResources();
 
     WireFrame::Ref<WireFrame::Scene> m_ActiveScene;
     WireFrame::LuaScriptEngine m_ScriptEngine;
@@ -39,9 +41,11 @@ private:
     uint32_t m_ViewportHeight = 720;
 
     WireFrame::Ref<WireFrame::IPipelineState> m_CubePipeline;
-    WireFrame::Ref<WireFrame::IBuffer> m_CubeVertexBuffer;
-    WireFrame::Ref<WireFrame::IBuffer> m_CubeIndexBuffer;
-    WireFrame::Ref<WireFrame::IBuffer> m_MVPUniformBuffer;
+    // One uniform buffer per drawn entity this frame (grown on demand, never shrunk). Each entity
+    // needs its own buffer: the GPU only reads them once the whole frame's command list is
+    // submitted, so reusing a single buffer across draws would leave every earlier draw pointing
+    // at the last entity's matrix by the time the GPU actually executes them.
+    std::vector<WireFrame::Ref<WireFrame::IBuffer>> m_MVPBuffers;
 
     EditorCamera m_Camera;
 

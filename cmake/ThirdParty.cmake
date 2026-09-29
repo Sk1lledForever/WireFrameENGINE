@@ -123,3 +123,22 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(sol2)
+
+# ---------------------------------------------------------------------------
+# tinyobjloader - header-only OBJ mesh importer (single-header, stb-style
+# TINYOBJLOADER_IMPLEMENTATION macro). Populated as source only, like Lua above,
+# so we control the target ourselves instead of pulling in upstream's example targets.
+# ---------------------------------------------------------------------------
+FetchContent_Declare(
+    tinyobjloader
+    GIT_REPOSITORY https://github.com/tinyobjloader/tinyobjloader.git
+    GIT_TAG        v2.0.0rc13
+    GIT_SHALLOW    TRUE
+)
+FetchContent_GetProperties(tinyobjloader)
+if(NOT tinyobjloader_POPULATED)
+    FetchContent_Populate(tinyobjloader)
+endif()
+
+add_library(tinyobjloader INTERFACE)
+target_include_directories(tinyobjloader INTERFACE ${tinyobjloader_SOURCE_DIR})

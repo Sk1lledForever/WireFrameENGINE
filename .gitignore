@@ -25,6 +25,9 @@ _deps/
 *.spv
 *.cso
 
+# Dear ImGui per-user window layout (regenerated at runtime, not project content)
+imgui.ini
+
 # OS
 Thumbs.db
 .DS_Store

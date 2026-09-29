@@ -1,5 +1,8 @@
 #pragma once
 
+#include "WireFrame/Core/Base.h"
+#include "WireFrame/Renderer/Mesh.h"
+
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -22,6 +25,11 @@ struct TransformComponent {
              * rotation
              * glm::scale(glm::mat4(1.0f), scale);
     }
+};
+
+// Entities with a TransformComponent + MeshComponent are drawn every frame by EditorApp::OnRender.
+struct MeshComponent {
+    Ref<Mesh> mesh;
 };
 
 } // namespace WireFrame
